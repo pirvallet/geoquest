@@ -554,6 +554,8 @@ const ALL_SUBS = [...new Set(C.map(regKey))];
 const SUBS = {}; for(const k of ALL_SUBS){ const ct=k.split('>')[0]; (SUBS[ct]=SUBS[ct]||[]).push(k); }
 let SEL = new Set(ALL_SUBS);
 const regAll = () => SEL.size===ALL_SUBS.length;
+// Défini ici, avant restoreOpts() qui l'utilise au démarrage (sinon le jeu se bloque quand une région est mémorisée)
+const pool = () => regAll() ? C : C.filter(c=>SEL.has(regKey(c)));
 const MODES = [
   {g:'Partir à l\'aventure', items:[
     {id:'tour', ic:'🧭', t:'Tour du monde', d:'10 étapes qui mélangent tous les jeux. Il insiste sur ce que vous connaissez mal.', wide:1},
@@ -627,7 +629,6 @@ function renderHome(){
 }
 
 /* =================== CHOIX DES PAYS =================== */
-const pool = () => regAll() ? C : C.filter(c=>SEL.has(regKey(c)));
 function pickCountry(list, avoid, pred){
   let src=list.filter(c=>(!pred||pred(c)));
   const fresh=src.filter(c=>!avoid.has(c.code)); if(fresh.length) src=fresh;
