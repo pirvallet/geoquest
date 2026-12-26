@@ -147,6 +147,11 @@ input{font:inherit}
 .zbtns button.zr{font-size:15px}
 .mapwrap:not(.zoomed) .zbtns .zr{display:none}
 .mapwrap circle.dot.tgt{fill:var(--accent);stroke:#fff}
+.mapwrap circle.dot.okc{fill:#22c55e;stroke:#14532d}.mapwrap circle.dot.koc{fill:#f87171;stroke:#7f1d1d}
+.mapwrap circle.dot.okc,.mapwrap circle.dot.koc{r:calc(6.5px / var(--z,1))}
+.mapwrap circle.ring{fill:none;stroke:#15803d;stroke-width:2.5;vector-effect:non-scaling-stroke;pointer-events:none;r:calc(14px / var(--z,1));animation:ring .7s ease-in-out 3 alternate}
+.mapwrap circle.ring.tgt{stroke:var(--accent)}
+@keyframes ring{from{opacity:.15}to{opacity:1}}
 .mapwrap.tap path:active{fill:#d6c9a8}
 .sil{background:var(--paper);border-radius:14px;margin:8px auto 0;max-width:240px}
 .sil path{fill:var(--ink)}
@@ -424,7 +429,8 @@ for(const s of STATES){ const c=d3.geoCentroid(STF[s.fips]); s.cap=[c[1],c[0]]; 
 const ST_POOL = STATES.map(s=>({key:s.code, label:s.name, al:[...new Set(s.al.map(norm))]}));
 const STCAP_POOL = STATES.map(s=>({key:s.code, label:s.capital, al:[...new Set(s.capAl.map(norm))]}));
 const US_SMALL = ['44','10','11','15'];  // Rhode Island, Delaware, D.C., Hawaï : signalés par un point
-const NAME_POOL = W.map(w=>({key:w.c2, label:w.name, al:[...new Set(w.al.map(norm))]}));
+// Les pays de la carte, plus ceux du jeu trop petits pour y avoir une forme (Vatican, Tuvalu)
+const NAME_POOL = [...W, ...C.filter(c=>!WC2[c.code]).map(c=>({c2:c.code, name:c.name, al:c.al}))].map(w=>({key:w.c2, label:w.name, al:[...new Set(w.al.map(norm))]}));
 const CAP_POOL = C.map(c=>({key:c.code, label:c.capital, al:[...new Set(c.capAl.map(norm))]}));
 const neighbors = c => (WC2[c.code]?.b||[]).map(x=>WC3[x]).filter(Boolean);
 const CONTS = ['Monde','Europe','Asie','Afrique','Amériques','Océanie'];
@@ -455,8 +461,8 @@ function bearing(a,b){ // a,b = [lon,lat]
 const ARROWS=['⬆️','↗️','➡️','↘️','⬇️','↙️','⬅️','↖️'];
 
 /* --- Cartes --- */
-const REG = { Europe:[-25,34,45,71], Asie:[25,-11,150,56], Afrique:[-26,-36,58,38], 'Amériques':[-170,-56,-30,72], 'Océanie':[110,-48,185,2] };
-const REG_H = { Europe:330, Asie:300, Afrique:390, 'Amériques':430, 'Océanie':280, Monde:190 };
+const REG = { Europe:[-25,34,45,71], Asie:[25,-11,150,56], Afrique:[-26,-36,58,38], 'Amériques':[-170,-56,-30,72], 'Océanie':[110,-48,192,13] };
+const REG_H = { Europe:330, Asie:300, Afrique:390, 'Amériques':430, 'Océanie':300, Monde:190 };
 function makeProj(bbox, w, h){
   if(!bbox){ return d3.geoNaturalEarth1().fitExtent([[4,4],[w-4,h-4]],{type:'Sphere'}); }
   const [x0,y0,x1,y1]=bbox, cx=(x0+x1)/2;
@@ -471,16 +477,22 @@ function drawMap(el, opts){
   const proj=us ? d3.geoAlbersUsa().fitExtent([[6,6],[w-6,h-6]],US_FC) : makeProj(bbox,w,h), path=d3.geoPath(proj), cls=opts.cls||{};
   let s=`<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">`;
   for(const f of feats){ const id=fid(f); const d=path(f); if(d) s+=`<path d="${d}" data-g="${id}" class="${cls[id]||''}"/>`; }
-  if(us) for(const id of US_SMALL){ const p=proj(d3.geoCentroid(STF[id])); if(p) s+=`<circle class="dot ${cls[id]||''}" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" data-g="${id}"/>`; }
+  if(us) for(const id of US_SMALL){ const p=proj(d3.geoCentroid(STF[id])); if(p) s+=`<circle class="dot ${cls[id]||''}" cx="${p[0].toFixed(2)}" cy="${p[1].toFixed(2)}" r="5" data-g="${id}"/>`; }
+  const dots=[];
   if(!us && opts.dots!==false){
     for(const c of C){ if(c.area>6000) continue; const w2=WC2[c.code]; if(!w2) continue;
       const p=proj([c.cap[1],c.cap[0]]); if(!p||p[0]<0||p[0]>w||p[1]<0||p[1]>h) continue;
-      s+=`<circle class="dot ${cls[w2.gid]||''}" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" data-g="${w2.gid}"/>`; }
+      dots.push([cls[w2.gid]?1:0, `<circle class="dot ${cls[w2.gid]||''}" cx="${p[0].toFixed(2)}" cy="${p[1].toFixed(2)}" r="5" data-g="${w2.gid}"/>`]); }
   }
+  s+=dots.sort((a,b)=>a[0]-b[0]).map(d=>d[1]).join('');  // les points colorés par-dessus les autres
+  if(opts.ring){ // entoure la bonne réponse quand elle est minuscule à cette échelle
+    const b=path.bounds(us?STF[opts.ring]:mainGeom(opts.ring)), dx=b[1][0]-b[0][0], dy=b[1][1]-b[0][1];
+    if(Math.max(dx,dy)<18) s+=`<circle class="ring ${cls[opts.ring]||''}" cx="${((b[0][0]+b[1][0])/2).toFixed(2)}" cy="${((b[0][1]+b[1][1])/2).toFixed(2)}" r="14"/>`; }
   if(opts.extra) s+=opts.extra(proj);
   s+='</svg>';
   el.innerHTML=s; el.classList.add('mapwrap'); el.classList.toggle('tap',!!opts.tap);
   const svg=el.querySelector('svg');
+  if(opts.reset) el._vb=null;  // revient à la carte entière
   if(opts.zoom) enableZoom(el, svg, w, h);
   if(opts.tap){
     svg.addEventListener('click', e=>{
@@ -488,7 +500,11 @@ function drawMap(el, opts){
       const p=pt.matrixTransform(svg.getScreenCTM().inverse());
       const ll=proj.invert([p.x,p.y]); let gid=e.target.dataset?.g||null;
       if(!gid && ll){ for(const f of feats){ if(!us){ const b=BOUNDS.get(f); if(ll[1]<b[0][1]-.1||ll[1]>b[1][1]+.1) continue; } if(d3.geoContains(f,ll)){ gid=fid(f); break; } } }
-      opts.tap(gid, ll, [p.x,p.y], proj);
+      // Doigt imprécis : le point le plus proche l'emporte (24 px autour en mer, 11 px sur la terre d'un autre pays)
+      const px=svg.getBoundingClientRect().width/svg.viewBox.baseVal.width; let best=null;
+      svg.querySelectorAll('circle.dot').forEach(c=>{ const d=Math.hypot(c.cx.baseVal.value-p.x,c.cy.baseVal.value-p.y)*px; if(!best||d<best.d) best={d,g:c.dataset.g}; });
+      const land=e.target.matches('circle')?null:gid, onDot=!!best && best.d<=(land?11:24); if(onDot) gid=best.g;
+      opts.tap(gid, ll, [p.x,p.y], proj, onDot?best.d/px:Infinity, land);
     });
   }
   return {svg, proj, path, w, h};
@@ -496,7 +512,7 @@ function drawMap(el, opts){
 // Zoom : pincer à deux doigts, glisser à un doigt, molette, ou boutons + / −. Le zoom est gardé quand la carte est redessinée.
 function enableZoom(el, svg, w, h){
   let vb = el._vb && el._vb.W===w && el._vb.H===h ? el._vb : {x:0, y:0, w, h, W:w, H:h};
-  const MAXZ=10;
+  const MAXZ=40;
   const apply=()=>{ vb.w=Math.min(w,Math.max(w/MAXZ,vb.w)); vb.h=vb.w*h/w; vb.x=Math.min(w-vb.w,Math.max(0,vb.x)); vb.y=Math.min(h-vb.h,Math.max(0,vb.y));
     svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`); svg.style.setProperty('--z', w/vb.w); el._vb=vb; el.classList.toggle('zoomed', vb.w<w-.5); };
   const toSvg=(cx,cy)=>{ const r=svg.getBoundingClientRect(); return [vb.x+(cx-r.left)/r.width*vb.w, vb.y+(cy-r.top)/r.height*vb.h]; };
@@ -506,7 +522,7 @@ function enableZoom(el, svg, w, h){
   const zb=el.querySelector('.zbtns');
   zb.addEventListener('click', e=>{ e.stopPropagation(); const b=e.target.closest('button'); if(!b) return;
     if(b.classList.contains('zr')){ vb.x=0; vb.y=0; vb.w=w; apply(); return; }
-    zoomAt(b.classList.contains('zi')?1.8:1/1.8, vb.x+vb.w/2, vb.y+vb.h/2); });
+    zoomAt(b.classList.contains('zi')?2:1/2, vb.x+vb.w/2, vb.y+vb.h/2); });
   const pts=new Map(); let start=null, moved=false;
   const snap=()=>{ const a=[...pts.values()]; start={vb:{...vb}, a:a.map(p=>[...p]),
     d:a.length>1?Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]):0, mid:a.length>1?toSvg((a[0][0]+a[1][0])/2,(a[0][1]+a[1][1])/2):null}; };
@@ -541,6 +557,12 @@ function focusBox(gid, others){
     b=[Math.min(b[0],Math.max(a0,x0-m)), Math.min(b[1],Math.max(b0,y0-m)), Math.max(b[2],Math.min(a1,x1+m)), Math.max(b[3],Math.min(b1,y1+m))]; }
   const p=Math.max(b[2]-b[0],b[3]-b[1])*0.06+0.5;
   return [b[0]-p, Math.max(Math.min(y0-2,-55),b[1]-p), b[2]+p, Math.min(Math.max(y1+2,74),b[3]+p)]; // pas de grand Nord inutile (Mercator l'étire)
+}
+// Vue large (tout le continent) après une erreur, pour situer le pays
+function wideView(gid, others, cont){
+  const a=focusBox(gid, others), r=REG[cont], b=[Math.min(a[0],r[0]),Math.min(a[1],r[1]),Math.max(a[2],r[2]),Math.max(a[3],r[3])];
+  const my=d=>Math.log(Math.tan(Math.PI/4+d*Math.PI/360))*180/Math.PI;
+  return {bbox:b, h:Math.round(Math.min(430,Math.max(200,360*(my(b[3])-my(b[1]))/(b[2]-b[0])))), ring:gid};
 }
 function bboxAround(list, pad=8){ // list de [lat,lon]
   let x0=180,x1=-180,y0=90,y1=-90; for(const [la,lo] of list){x0=Math.min(x0,lo);x1=Math.max(x1,lo);y0=Math.min(y0,la);y1=Math.max(y1,la);}
@@ -793,7 +815,7 @@ function done(ok, base, o={}){
   $('ficheBox').innerHTML = `<div class="card fiche quick">${verdict}${o.note?`<div class="note">${o.note}</div>`:''}${t?'':(o.html||'')}</div>`;
   const last = G.i>=G.total||(G.mode==='survie'&&G.lives<=0);
   const big = document.querySelector('#stage .mapwrap, #stage .sil, #stage .tiles, #rk');
-  const delay = (ok ? (big?1700:900) : (big?3200:(o.note?2600:1900))) + (t?0:1200);
+  const delay = (ok ? (big?1700:900) : (big?4600:(o.note?2600:1900))) + (t?0:1200);
   $('nextBtn').innerHTML = `<span class="cd" style="animation-duration:${delay}ms"></span><span class="lbl">${last?'Voir le résultat':'Suivant →'}</span>`;
   $('nextBtn').onclick=()=>{ clearTimeout(G.timer); next(); };
   $('ficheLink').classList.toggle('hidden', !t);
@@ -891,13 +913,14 @@ function detective(t){
 /* --- Où est-ce ? (toucher le pays) --- */
 function mapTap(t){
   const tg=WC2[t.code].gid;
-  $('stage').innerHTML=`<div class="card q"><div class="kind">Où est-ce ?</div><h2>Touchez ${flag(t)} ${esc(t.name)}</h2><div class="hint">Les petits pays sont signalés par un point</div><div id="map"></div></div>`;
-  const m=drawMap($('map'),{region:t.cont, zoom:1, tap:(gid,ll,xy,proj)=>{
-    if(G.locked||!gid) return;
-    const z=$('map')._vb?$('map')._vb.W/$('map')._vb.w:1, tp=proj([t.cap[1],t.cap[0]]); const close=tp && Math.hypot(tp[0]-xy[0],tp[1]-xy[1])<14/z;
-    const ok=gid===tg||close; const cls={[tg]:'okc'}; if(!ok) cls[gid]='koc';
+  $('stage').innerHTML=`<div class="card q"><div class="kind">Où est-ce ?</div><h2>Touchez ${flag(t)} ${esc(t.name)}</h2><div class="hint">Les petits pays sont signalés par un point. Pincez ou touchez + pour zoomer.</div><div id="map"></div></div>`;
+  const m=drawMap($('map'),{region:t.cont, zoom:1, tap:(gid,ll,xy,proj,dotD,land)=>{
+    if(G.locked) return;
+    const z=$('map')._vb?$('map')._vb.W/$('map')._vb.w:1, tp=proj([t.cap[1],t.cap[0]]); const dT=tp?Math.hypot(tp[0]-xy[0],tp[1]-xy[1]):Infinity, close=dT<14/z && dT<=dotD+.05;
+    if(!gid && !close) return;
+    const ok=gid===tg||land===tg||close; const cls={[tg]:'okc'}; if(!ok) cls[gid]='koc';
     const w=W.find(x=>x.gid===gid);
-    drawMap($('map'),{region:t.cont, cls, zoom:1});
+    drawMap($('map'),{region:t.cont, cls, zoom:1, reset:!ok, ring:ok?'':tg});
     done(ok,100,{note: ok?'':`Vous avez touché ${w?`${flagOf(w.c2)} ${esc(w.name)}`:'la mer'}. ${esc(t.name)} est en vert.`});
   }});
 }
@@ -905,11 +928,11 @@ function mapTap(t){
 /* --- Où est cet État ? --- */
 function stateTap(t){
   $('stage').innerHTML=`<div class="card q"><div class="kind">Où est cet État ?</div><h2>Touchez ${esc(t.name)}</h2><div class="hint">L'Alaska et Hawaï sont dessinés en bas à gauche</div><div id="map"></div></div>`;
-  drawMap($('map'),{us:1, zoom:1, tap:gid=>{
+  drawMap($('map'),{us:1, zoom:1, tap:(gid,ll,xy,proj,dotD,land)=>{
     if(G.locked||!gid) return;
-    const ok=gid===t.fips, cls={[t.fips]:'okc'}; if(!ok) cls[gid]='koc';
+    const ok=gid===t.fips||land===t.fips, cls={[t.fips]:'okc'}; if(!ok) cls[gid]='koc';
     const s=STATES.find(x=>x.fips===gid);
-    drawMap($('map'),{us:1, zoom:1, cls});
+    drawMap($('map'),{us:1, zoom:1, cls, reset:!ok, ring:ok?'':t.fips});
     done(ok,100,{note: ok?'':`Vous avez touché ${s?esc(s.name):'Washington D.C.'}. ${esc(t.name)} est en vert.`});
   }});
 }
@@ -922,7 +945,7 @@ function capPlace(t){
     if(G.locked||!ll) return;
     const cap=[t.cap[1],t.cap[0]], d=km(ll,cap);
     const ok=d<=maxKm, pts=Math.max(0,Math.round(100*(1-d/1200)));
-    drawMap($('map'),{region:t.cont, dots:false, zoom:1, cls:{[WC2[t.code].gid]:'nb'}, extra:p=>{ const a=p(ll), b=p(cap);
+    drawMap($('map'),{region:t.cont, dots:false, zoom:1, reset:!ok, cls:{[WC2[t.code].gid]:'nb'}, extra:p=>{ const a=p(ll), b=p(cap);
       return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#1f2a37" stroke-dasharray="4 3" stroke-width="1.5" vector-effect="non-scaling-stroke"/><circle class="mk" cx="${a[0]}" cy="${a[1]}" r="5" fill="#c2410c"/><circle class="mk big" cx="${b[0]}" cy="${b[1]}" r="6" fill="#15803d" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>`; }});
     done(ok, ok?Math.max(pts,60):0, {partial: ok?0:pts*.5, note:`Vous étiez à <b>${fmt(d)} km</b> de ${esc(t.capital)}${hard?` (${flag(t)} ${esc(t.name)})`:''}${d<50?' : dans le mille !':d<=maxKm?' : bien vu.':'.'} (point vert)`});
   }});
@@ -941,6 +964,7 @@ function silhouette(t){
   const end=(ok)=>{ inp.disabled=true; sg.innerHTML='';
     done(ok, ok?(maxT+1-guesses.length)*40:0, {note: ok?`Trouvé en ${guesses.length} essai${guesses.length>1?'s':''}.`:`C'était ${esc(t.name)}.`}); };
   const guess=v=>{ if(G.locked) return; const e=resolve(v,NAME_POOL); if(!e){ msg.textContent='Pays inconnu, essayez une autre orthographe.'; return; }
+    if(!WC2[e.key]){ msg.textContent='Ce pays n\'est pas sur la carte.'; return; }
     if(guesses.includes(e.key)){ msg.textContent='Déjà proposé.'; return; }
     msg.textContent=''; inp.value=''; sg.innerHTML=''; guesses.push(e.key);
     document.querySelectorAll('.tries i').forEach((x,i)=>x.classList.toggle('used',i<guesses.length));
@@ -956,6 +980,9 @@ function silhouette(t){
   sg.onclick=e=>{ const b=e.target.closest('button'); if(b) guess(b.dataset.l); };
 }
 
+// La carte de la réponse est sous les choix : on la fait défiler à l'écran
+const showMap = () => setTimeout(()=>$('map')?.scrollIntoView({behavior:'smooth', block:'center'}), 60);
+
 /* --- Voisins --- */
 function neighborsQ(t){
   const nb=neighbors(t), me=WC2[t.code], nbSet=new Set(nb.map(w=>w.c2));
@@ -970,8 +997,9 @@ function neighborsQ(t){
       if(sel.has(c)&&isN){good++;b.classList.add('ok');} else if(sel.has(c)){bad++;b.classList.add('ko');} else if(isN) b.classList.add('miss'); });
     $('val').classList.add('hidden');
     const cls={[me.gid]:'tgt'}; nb.forEach(w=>cls[w.gid]='nb');
-    drawMap($('map'),{bbox:focusBox(me.gid, nb.map(w=>w.gid)), cls, dots:false, zoom:1});
-    const ok=good===nb.length && bad===0, part=Math.max(0,good-bad)/nb.length*100;
+    const ok=good===nb.length && bad===0, ids=nb.map(w=>w.gid);
+    drawMap($('map'),{...(ok?{bbox:focusBox(me.gid, ids)}:wideView(me.gid, ids, t.cont)), cls, dots:false, zoom:1}); showMap();
+    const part=Math.max(0,good-bad)/nb.length*100;
     done(ok, 150, {partial:part*.6, note:`${good}/${nb.length} voisins trouvés${bad?`, ${bad} erreur${bad>1?'s':''}`:''}. Les voisins sont en bleu sur la carte, ceux qui manquaient sont en pointillés.`});
   };
 }
@@ -982,7 +1010,7 @@ function neighborsInv(t){
   $('stage').innerHTML=`<div class="card q"><div class="kind">Voisins mystère</div><h2>Quel pays a exactement ces ${nb.length} voisins ?</h2>
     <div class="chain">${shuffle(nb).map(w=>`<span>${flagOf(w.c2)} ${esc(w.name)}</span>`).join('')}</div></div><div id="ans"></div><div id="map"></div>`;
   const fin=(ok,base,note)=>{ const cls={[me.gid]:'tgt'}; nb.forEach(w=>cls[w.gid]='nb');
-    drawMap($('map'),{bbox:focusBox(me.gid, nb.map(w=>w.gid)), cls, dots:false, zoom:1});
+    const ids=nb.map(w=>w.gid); drawMap($('map'),{...(ok?{bbox:focusBox(me.gid, ids)}:wideView(me.gid, ids, t.cont)), cls, dots:false, zoom:1}); showMap();
     done(ok, base, {note:(note?note+' ':'')+`${esc(t.name)} est en orange, ses voisins en bleu.`}); };
   if(ansMode!=='choice') return typeAnswer($('ans'),NAME_POOL,t.code,ansMode==='aided',(ok,note)=>fin(ok,ansMode==='free'?180:150,note),t.name);
   // Pièges : des pays qui partagent au moins un de ces voisins (sans être eux-mêmes dans la liste)
@@ -1000,12 +1028,12 @@ function hotCold(t){
   $('stage').innerHTML=`<div class="card q"><div class="kind">Chaud ou froid</div><h2>Trouvez le pays secret</h2>
     <div class="hint" id="hcHint">Proposez un pays${world?'':` (${t.cont})`} : plus il est rouge, plus vous êtes proche. ${maxT} essais.</div><div id="map"></div></div>
     <div id="ans"></div><div class="guesses" id="gl"></div>`;
-  const cls={}; const redraw=()=>drawMap($('map'),{region:world?'Monde':t.cont, cls, dots:false, zoom:1});
+  const cls={}; const redraw=(o={})=>drawMap($('map'),{region:world?'Monde':t.cont, cls, dots:false, zoom:1, ...o});
   redraw();
   const el=$('ans');
   el.innerHTML=`<form><div class="typerow"><input autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Nom d'un pays…"><button class="go">OK</button></div><div class="sugg"></div><div class="msg"></div><button type="button" class="skip">Abandonner</button></form>`;
   const inp=el.querySelector('input'), sg=el.querySelector('.sugg'), msg=el.querySelector('.msg');
-  const end=ok=>{ inp.disabled=true; sg.innerHTML=''; cls[tg.gid]='tgt'; redraw();
+  const end=ok=>{ inp.disabled=true; sg.innerHTML=''; cls[tg.gid]='tgt'; redraw({reset:1, ring:tg.gid});
     done(ok, ok?Math.max(40,280-guesses.length*20):0, {note: ok?`Trouvé en ${guesses.length} essai${guesses.length>1?'s':''}.`:`Le pays secret était ${flag(t)} ${esc(t.name)} (en orange).`}); };
   const guess=v=>{ if(G.locked) return; const e=resolve(v,NAME_POOL); if(!e){ msg.textContent='Pays inconnu, essayez une autre orthographe.'; return; }
     if(guesses.some(g=>g.w.c2===e.key)){ msg.textContent='Déjà proposé.'; return; }
@@ -1045,7 +1073,7 @@ function routeQ(){
   const pathTxt=()=>{ const p=[]; let x=a3; const r=bfs(b3); while(x&&x!==b3){ let nx=null; for(const y of WC3[x].b) if(WC3[y]&&r.d.get(y)===r.d.get(x)-1){nx=y;break;} if(!nx) break; if(nx!==b3) p.push(WC3[nx].name); x=nx; } return p.join(' → '); };
   const end=ok=>{ inp.disabled=true; sg.innerHTML='';
     done(ok, ok?Math.round(250*(D-1)/Math.max(guessed.length,D-1)):0, {html:'', note: (ok?`Route ouverte en ${guessed.length} proposition${guessed.length>1?'s':''}. `:'Route non trouvée. ')+`Un trajet le plus court : ${esc(A.name)} → ${esc(pathTxt())} → ${esc(B.name)}.`}); };
-  const guess=v=>{ if(G.locked) return; const e=resolve(v,NAME_POOL); if(!e){ msg.textContent='Pays inconnu.'; return; } const c3=WC2[e.key].c3;
+  const guess=v=>{ if(G.locked) return; const e=resolve(v,NAME_POOL); if(!e){ msg.textContent='Pays inconnu.'; return; } if(!WC2[e.key]){ msg.textContent='Ce pays n\'est pas sur la carte.'; return; } const c3=WC2[e.key].c3;
     if(c3===a3||c3===b3||guessed.includes(c3)){ msg.textContent='Déjà sur la carte.'; return; }
     msg.textContent=''; inp.value=''; sg.innerHTML=''; guessed.push(c3); redraw();
     if(connected()) end(true); else if(guessed.length>=maxG) end(false); else msg.textContent=`${maxG-guessed.length} proposition(s) restante(s)`; };
